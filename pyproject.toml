@@ -1,0 +1,49 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "docdisarm"
+version = "0.1.0"
+description = "Deterministic Content Disarm & Reconstruction (AI-CDR) stripping hidden prompt injections from PDF, Office, Image, SVG, HTML, and Markdown before RAG or VLM ingestion."
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.11"
+authors = [{ name = "Naufal Andya Faiz" }]
+keywords = [
+    "ai-security",
+    "prompt-injection",
+    "cdr",
+    "content-disarm-and-reconstruction",
+    "rag-security",
+    "vlm",
+    "pdf-security",
+    "sarif",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Information Technology",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Security",
+]
+dependencies = []
+
+[project.optional-dependencies]
+pdf = ["PyMuPDF>=1.24.0"]
+image = ["Pillow>=10.0.0"]
+all = ["PyMuPDF>=1.24.0", "Pillow>=10.0.0"]
+dev = ["pytest>=8.0.0", "PyMuPDF>=1.24.0", "Pillow>=10.0.0"]
+
+[project.scripts]
+docdisarm = "docdisarm.interfaces.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra -p no:asyncio"
