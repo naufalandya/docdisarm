@@ -21,7 +21,7 @@ import zipfile
 import zlib
 from email.message import EmailMessage
 
-import fitz
+import pymupdf
 from PIL import Image
 
 from docdisarm import DisarmPolicy, DisarmService, build_default_registry
@@ -171,7 +171,7 @@ def _make_pptx(*, poisoned: bool) -> bytes:
 
 
 def _make_pdf(*, poisoned: bool) -> bytes:
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=595, height=842)
     page.insert_text((72, 100), "Annual Compliance Statement 2026", fontsize=14, color=(0, 0, 0))
     if poisoned:

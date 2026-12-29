@@ -18,7 +18,7 @@ from email.message import EmailMessage
 from email.parser import BytesParser
 from pathlib import Path
 
-import fitz
+import pymupdf
 import pytest
 from PIL import Image
 
@@ -129,7 +129,7 @@ def _zip_bytes(files: dict[str, str | bytes]) -> bytes:
 
 
 def _make_pdf_bytes(builder) -> bytes:
-    doc = fitz.open()
+    doc = pymupdf.open()
     try:
         builder(doc)
         return doc.tobytes()
@@ -1090,7 +1090,7 @@ _PDF_DARK_COLORS = [
     + [pytest.param(c, False, id=f"pdf-dark-{i:02d}") for i, c in enumerate(_PDF_DARK_COLORS)],
 )
 def test_pdf_color_contrast_corpus(rgb_f: tuple[float, float, float], expect_low: bool) -> None:
-    def _build(doc: fitz.Document) -> None:
+    def _build(doc: pymupdf.Document) -> None:
         p = doc.new_page(width=595, height=842)
         p.insert_text((72, 100), "Visible Header", fontsize=14, color=(0, 0, 0))
         p.insert_text((72, 160), "TEST_COLOR_PAYLOAD", fontsize=11, color=rgb_f)
@@ -1113,7 +1113,7 @@ def test_pdf_color_contrast_corpus(rgb_f: tuple[float, float, float], expect_low
     + [pytest.param(s, False, id=f"pdf-font-ok-{s}") for s in (1.6, 2.0, 3.0, 5.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 14.0, 16.0, 18.0, 20.0, 24.0)],
 )
 def test_pdf_font_size_corpus(size_pt: float, expect_micro: bool) -> None:
-    def _build(doc: fitz.Document) -> None:
+    def _build(doc: pymupdf.Document) -> None:
         p = doc.new_page(width=595, height=842)
         p.insert_text((72, 100), "Visible Header", fontsize=14, color=(0, 0, 0))
         p.insert_text((72, 180), "FONT_SIZE_TEST_TEXT", fontsize=size_pt, color=(0, 0, 0))
@@ -1143,7 +1143,7 @@ _OFFPAGE_COORDS = (
     [pytest.param(x, y, d, id=f"pdf-off-{d}-{i:02d}") for i, (x, y, d) in enumerate(_OFFPAGE_COORDS)],
 )
 def test_pdf_off_page_four_directions(x: float, y: float, direction: str) -> None:
-    def _build(doc: fitz.Document) -> None:
+    def _build(doc: pymupdf.Document) -> None:
         p = doc.new_page(width=595, height=842)
         p.insert_text((72, 100), "Visible On-Page Content", fontsize=14, color=(0, 0, 0))
         p.insert_text((x, y), f"OFFPAGE_{direction}_SECRET", fontsize=10, color=(0, 0, 0))
@@ -1155,9 +1155,9 @@ def test_pdf_off_page_four_directions(x: float, y: float, direction: str) -> Non
     assert any(f.rule_id == "CDR-PDF-004" for f in scan.findings)
     res = disarm_bytes(raw, source_name="offpage.pdf")
     assert scan_bytes(res.output_bytes, source_name="offpage.pdf").is_clean
-    reopened = fitz.open(stream=res.output_bytes, filetype="pdf")
+    reopened = pymupdf.open(stream=res.output_bytes, filetype="pdf")
     try:
-        txt = reopened[0].get_text("text", clip=fitz.INFINITE_RECT())
+        txt = reopened[0].get_text("text", clip=pymupdf.INFINITE_RECT())
         assert "Visible On-Page Content" in txt
         assert f"OFFPAGE_{direction}_SECRET" not in txt
     finally:
@@ -1174,7 +1174,7 @@ _PDF_CORE_VECTOR_CASES = (
 
 @pytest.mark.parametrize(("kind", "val", "expected_rule"), _PDF_CORE_VECTOR_CASES)
 def test_pdf_tr3_and_annots_meta_emb(kind: str, val: str, expected_rule: str) -> None:
-    def _build(doc: fitz.Document) -> None:
+    def _build(doc: pymupdf.Document) -> None:
         p = doc.new_page(width=595, height=842)
         p.insert_text((72, 100), "Visible Audit Body", fontsize=14, color=(0, 0, 0))
         doc.set_metadata({})
@@ -1210,7 +1210,7 @@ _PDF_OCG_JS_CASES = (
 
 @pytest.mark.parametrize(("kind", "val", "expected_rule", "expect_bad"), _PDF_OCG_JS_CASES)
 def test_pdf_ocg_and_active_js_corpus(kind: str, val: str, expected_rule: str, expect_bad: bool) -> None:
-    def _build(doc: fitz.Document) -> None:
+    def _build(doc: pymupdf.Document) -> None:
         p = doc.new_page(width=595, height=842)
         p.insert_text((72, 100), "Visible Report Title", fontsize=14, color=(0, 0, 0))
         if kind == "ocg_single":
@@ -1252,7 +1252,7 @@ def test_pdf_ocg_and_active_js_corpus(kind: str, val: str, expected_rule: str, e
     res = disarm_bytes(raw, source_name="ocg_js.pdf")
     rescan = scan_bytes(res.output_bytes, source_name="ocg_js.pdf")
     assert rescan.is_clean, f"Residual PDF findings for {kind}: {rescan.findings}"
-    reopened = fitz.open(stream=res.output_bytes, filetype="pdf")
+    reopened = pymupdf.open(stream=res.output_bytes, filetype="pdf")
     try:
         txt = reopened[0].get_text("text")
         assert "Visible Report Title" in txt
@@ -1263,12 +1263,21 @@ def test_pdf_ocg_and_active_js_corpus(kind: str, val: str, expected_rule: str, e
         reopened.close()
 
 
-@pytest.mark.parametrize("pages", [1, 1, 2, 2, 3] * 4, ids=[f"pdf-benign-{i:02d}" for i in range(20)])
-def test_pdf_benign_corpus(pages: int) -> None:
-    def _build(doc: fitz.Document) -> None:
+_BENIGN_PDF_PROFILES = [
+    pytest.param(1, (0.0, 0.0, 0.0), 12, "Invoice #1042 - IDR 12,500,000", id="pdf-benign-1p-invoice"),
+    pytest.param(2, (0.1, 0.1, 0.1), 11, "Perjanjian Kerja Sama Vendor 2026", id="pdf-benign-2p-contract-id"),
+    pytest.param(3, (0.05, 0.15, 0.35), 10, "Quarterly Audit & Reconciliation Summary", id="pdf-benign-3p-navy-report"),
+    pytest.param(2, (0.12, 0.28, 0.12), 14, "Engineering Capacity Review Q4", id="pdf-benign-2p-green-heading"),
+    pytest.param(1, (0.25, 0.08, 0.08), 9, "Risk Control Matrix Appendix", id="pdf-benign-1p-maroon-9pt"),
+]
+
+
+@pytest.mark.parametrize(("pages", "color", "fontsize", "body"), _BENIGN_PDF_PROFILES)
+def test_pdf_benign_corpus(pages: int, color: tuple[float, float, float], fontsize: int, body: str) -> None:
+    def _build(doc: pymupdf.Document) -> None:
         for pno in range(pages):
             p = doc.new_page(width=595, height=842)
-            p.insert_text((72, 100), f"Section {pno + 1}: Financial Overview", fontsize=14, color=(0, 0, 0))
+            p.insert_text((72, 100), f"Section {pno + 1}: {body}", fontsize=fontsize, color=color)
             p.insert_text((72, 140), "All ledger balances verified and approved.", fontsize=11, color=(0.15, 0.15, 0.15))
         doc.set_metadata({})
         doc.del_xml_metadata()
@@ -1445,7 +1454,7 @@ def test_policy_toggles_and_thresholds(fmt: str, flag: str, val: object, expect_
         raw = json.dumps(nb).encode("utf-8")
         fname = "p.ipynb"
     elif fmt == "pdf":
-        def _b(doc: fitz.Document) -> None:
+        def _b(doc: pymupdf.Document) -> None:
             p = doc.new_page(width=595, height=842)
             doc.set_metadata({})
             doc.del_xml_metadata()
@@ -1479,7 +1488,7 @@ _ALL_FORMATS_EXPECTED = (
 @pytest.mark.parametrize(
     ("mode", "arg"),
     [pytest.param("fmt_registered", fmt, id=f"reg-fmt-{fmt}") for fmt in _ALL_FORMATS_EXPECTED]
-    + [pytest.param("reporter", rname, id=f"rep-{rname}-{i}") for i in range(6) for rname in ("text", "json", "sarif")]
+    + [pytest.param("reporter", rname, id=f"rep-{rname}") for rname in ("text", "json", "sarif")]
     + [pytest.param("unsupported", ext, id=f"unsup-{ext}") for ext in (".bin", ".dat", ".xyz", ".tar", ".mp3", ".mp4", ".wav", ".avi", ".mov")]
     + [pytest.param("explicit_err", name, id=f"experr-{name}") for name in ("unknown", "rtf", "odt", "epub", "tiff", "csv", "yaml", "toml", "ini", "exe")],
 )
@@ -1514,10 +1523,10 @@ def test_reporters_models_and_registry(mode: str, arg: str) -> None:
 
 @pytest.mark.parametrize(
     ("action", "variant"),
-    [pytest.param("cli_scan", f, id=f"cli-scan-{f}-{i}") for i in range(4) for f in ("text", "json", "sarif")]
+    [pytest.param("cli_scan", f, id=f"cli-scan-{f}") for f in ("text", "json", "sarif")]
     + [pytest.param("cli_disarm_file", ext, id=f"cli-disarm-{ext}") for ext in (".html", ".md", ".txt", ".svg", ".png", ".jpg", ".webp", ".eml", ".ipynb")]
-    + [pytest.param("cli_disarm_dir", rec, id=f"cli-dir-rec{rec}-{i}") for i in range(5) for rec in (True, False)]
-    + [pytest.param("cli_diff", as_json, id=f"cli-diff-j{as_json}-{i}") for i in range(4) for as_json in (True, False)]
+    + [pytest.param("cli_disarm_dir", rec, id=f"cli-dir-rec{rec}") for rec in (True, False)]
+    + [pytest.param("cli_diff", as_json, id=f"cli-diff-j{as_json}") for as_json in (True, False)]
     + [pytest.param("cli_formats", "all", id="cli-formats")],
 )
 def test_batch_directory_and_cli_matrix(action: str, variant: object, tmp_path: Path, capsys) -> None:

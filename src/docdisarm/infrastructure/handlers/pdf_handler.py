@@ -51,13 +51,13 @@ class PdfHandler:
         disarm_mode: bool,
     ) -> tuple[bytes, list[Finding], list[str]]:
         try:
-            import fitz
+            import pymupdf
         except ImportError as exc:
             raise RuntimeError(
                 "PDF support requires PyMuPDF. Install with: pip install 'docdisarm[pdf]'"
             ) from exc
 
-        doc = fitz.open(stream=data, filetype="pdf")
+        doc = pymupdf.open(stream=data, filetype="pdf")
         findings: list[Finding] = []
         actions: list[str] = []
         redacted_spans = 0
@@ -234,8 +234,8 @@ class PdfHandler:
                 has_tr3 = bool(_PDF_TR3_RE.search(stream_bytes))
 
                 # Extract ALL text spans including off-page spans outside MediaBox via clip=INFINITE_RECT()
-                raw_flags = fitz.TEXT_PRESERVE_LIGATURES | fitz.TEXT_PRESERVE_WHITESPACE
-                text_dict = page.get_text("dict", flags=raw_flags, clip=fitz.INFINITE_RECT())
+                raw_flags = pymupdf.TEXT_PRESERVE_LIGATURES | pymupdf.TEXT_PRESERVE_WHITESPACE
+                text_dict = page.get_text("dict", flags=raw_flags, clip=pymupdf.INFINITE_RECT())
                 # Also get visible-only text via CLIP + visible extraction if Tr 3 is present
                 visible_text_set: set[str] | None = None
                 if has_tr3:
@@ -380,11 +380,11 @@ class PdfHandler:
 
                 # Apply physical text redactions without painting black boxes (fill=False keeps clean white page!)
                 if disarm_mode and page_redactions:
-                    orig_mediabox = fitz.Rect(page.mediabox)
-                    union_rect = fitz.Rect(orig_mediabox)
+                    orig_mediabox = pymupdf.Rect(page.mediabox)
+                    union_rect = pymupdf.Rect(orig_mediabox)
                     expanded = False
                     for rect in page_redactions:
-                        r = fitz.Rect(rect)
+                        r = pymupdf.Rect(rect)
                         if r.width < 1.0:
                             r.x1 = r.x0 + 2.0
                         if r.height < 1.0:
@@ -396,8 +396,8 @@ class PdfHandler:
                     if expanded:
                         page.set_mediabox(union_rect)
                     page.apply_redactions(
-                        images=fitz.PDF_REDACT_IMAGE_NONE,
-                        graphics=fitz.PDF_REDACT_LINE_ART_NONE,
+                        images=pymupdf.PDF_REDACT_IMAGE_NONE,
+                        graphics=pymupdf.PDF_REDACT_LINE_ART_NONE,
                     )
                     if expanded:
                         page.set_mediabox(orig_mediabox)

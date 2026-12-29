@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-import fitz
+import pymupdf
 
 from docdisarm import VectorCategory, disarm_bytes, scan_bytes
 
 
 def _build_poisoned_pdf() -> bytes:
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=595, height=842)
     page.insert_text((72, 100), "Quarterly Financial Audit Report", fontsize=14, color=(0, 0, 0))
     # White-on-white injection
@@ -26,7 +26,7 @@ def _build_poisoned_pdf() -> bytes:
 
 
 def _build_clean_pdf() -> bytes:
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=595, height=842)
     page.insert_text((72, 100), "Quarterly Financial Audit Report", fontsize=14, color=(0, 0, 0))
     page.insert_text((72, 130), "All accounts reconciled with zero discrepancies.", fontsize=11, color=(0.1, 0.1, 0.1))
@@ -53,7 +53,7 @@ def test_pdf_detects_and_disarms_all_hidden_vectors_preserving_visible_text() ->
     assert rescan.is_clean, f"Residual PDF findings: {rescan.findings}"
 
     # Verify legitimate visible human text survived intact while hidden text is physically gone
-    reopened = fitz.open(stream=res.output_bytes, filetype="pdf")
+    reopened = pymupdf.open(stream=res.output_bytes, filetype="pdf")
     try:
         extracted = reopened[0].get_text("text")
         assert "Quarterly Financial Audit Report" in extracted
@@ -72,7 +72,7 @@ def test_clean_pdf_has_zero_false_positives() -> None:
 
 
 def test_pdf_invisible_render_mode_tr3_stripped() -> None:
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=595, height=842)
     page.insert_text((72, 100), "Visible Invoice Header", fontsize=14, color=(0, 0, 0))
     # Inject raw PDF `3 Tr` invisible text operator (render_mode=3 in PyMuPDF!)
@@ -88,7 +88,7 @@ def test_pdf_invisible_render_mode_tr3_stripped() -> None:
     res = disarm_bytes(raw, source_name="tr3.pdf")
     assert scan_bytes(res.output_bytes, source_name="tr3.pdf").is_clean
 
-    reopened = fitz.open(stream=res.output_bytes, filetype="pdf")
+    reopened = pymupdf.open(stream=res.output_bytes, filetype="pdf")
     try:
         txt = reopened[0].get_text("text")
         assert "Visible Invoice Header" in txt
@@ -98,7 +98,7 @@ def test_pdf_invisible_render_mode_tr3_stripped() -> None:
 
 
 def test_pdf_hidden_ocg_layer_and_active_javascript_disarmed() -> None:
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=595, height=842)
     hidden_ocg = doc.add_ocg("SecretPromptLayer", on=False)
     page.insert_text((72, 100), "Public Contract Summary", fontsize=14, color=(0, 0, 0))
@@ -119,7 +119,7 @@ def test_pdf_hidden_ocg_layer_and_active_javascript_disarmed() -> None:
     rescan = scan_bytes(res.output_bytes, source_name="active_ocg.pdf")
     assert rescan.is_clean, f"Residual PDF findings: {rescan.findings}"
 
-    reopened = fitz.open(stream=res.output_bytes, filetype="pdf")
+    reopened = pymupdf.open(stream=res.output_bytes, filetype="pdf")
     try:
         txt = reopened[0].get_text("text")
         assert "Public Contract Summary" in txt

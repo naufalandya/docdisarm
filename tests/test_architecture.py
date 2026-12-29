@@ -21,7 +21,7 @@ def _imports_in(file_path: Path) -> set[str]:
 
 
 def test_domain_has_zero_outer_layer_imports() -> None:
-    forbidden = ("docdisarm.application", "docdisarm.infrastructure", "docdisarm.interfaces", "fitz", "PIL")
+    forbidden = ("docdisarm.application", "docdisarm.infrastructure", "docdisarm.interfaces", "fitz", "pymupdf", "PIL")
     for py_file in (SRC_ROOT / "domain").rglob("*.py"):
         imports = _imports_in(py_file)
         violations = [imp for imp in imports if imp.startswith(forbidden)]
@@ -29,7 +29,7 @@ def test_domain_has_zero_outer_layer_imports() -> None:
 
 
 def test_application_has_zero_infrastructure_or_interface_imports() -> None:
-    forbidden = ("docdisarm.infrastructure", "docdisarm.interfaces", "fitz", "PIL")
+    forbidden = ("docdisarm.infrastructure", "docdisarm.interfaces", "fitz", "pymupdf", "PIL")
     for py_file in (SRC_ROOT / "application").rglob("*.py"):
         imports = _imports_in(py_file)
         violations = [imp for imp in imports if imp.startswith(forbidden)]
