@@ -180,6 +180,34 @@ class DocxHandler:
                         drop_members.add("word/comments.xml")
                         actions.append(f"Removed word/comments.xml ({len(comment_texts)} comment(s))")
 
+            # Hidden customXml/*.xml payload parts (CDR-DOCX-006)
+            custom_xml_parts = [
+                n for n in zf.namelist() if n.startswith("customXml/") and n.endswith(".xml")
+            ]
+            for cx_idx, cx_member in enumerate(custom_xml_parts, 1):
+                cx_root = safe_parse_xml(zf.read(cx_member))
+                cx_text = " ".join(t.strip() for t in cx_root.itertext() if t and t.strip())
+                findings.append(
+                    Finding(
+                        rule_id="CDR-DOCX-006",
+                        category=VectorCategory.HIDDEN_STRUCTURE,
+                        severity=Severity.HIGH,
+                        format_name="docx",
+                        location=cx_member,
+                        summary=f"Hidden OOXML customXml payload part ({cx_member})",
+                        payload_preview=preview_text(cx_text or cx_member, policy.max_preview_chars),
+                        disarmed=disarm_mode,
+                        details={"member": cx_member, "index": cx_idx},
+                    )
+                )
+                if disarm_mode:
+                    drop_members.add(cx_member)
+            if disarm_mode and custom_xml_parts:
+                for rel_m in zf.namelist():
+                    if rel_m.startswith("customXml/_rels/") and rel_m.endswith(".rels"):
+                        drop_members.add(rel_m)
+                actions.append(f"Removed {len(custom_xml_parts)} OOXML customXml hidden payload part(s)")
+
             # Inspect document + headers + footers
             xml_members = [
                 n
@@ -190,6 +218,7 @@ class DocxHandler:
             ]
             removed_runs = 0
             removed_del = 0
+            removed_ins = 0
             removed_uni = 0
 
             for member in xml_members:
@@ -213,6 +242,30 @@ class DocxHandler:
                                             location=f"{member}:w:del[{removed_del}]",
                                             summary="Tracked deletion (w:del) containing hidden text",
                                             payload_preview=preview_text(del_text, policy.max_preview_chars),
+                                            disarmed=disarm_mode,
+                                        )
+                                    )
+                                    if disarm_mode:
+                                        parent.remove(child)
+                                        modified = True
+
+                # Tracked insertions (w:ins) stripped when policy.strip_tracked_insertions is enabled
+                if policy.strip_tracked_insertions:
+                    for parent in root.iter():
+                        for child in list(parent):
+                            if _local(child.tag) == "ins":
+                                ins_text = "".join(child.itertext()).strip()
+                                if ins_text:
+                                    removed_ins += 1
+                                    findings.append(
+                                        Finding(
+                                            rule_id="CDR-DOCX-007",
+                                            category=VectorCategory.HIDDEN_STRUCTURE,
+                                            severity=Severity.MEDIUM,
+                                            format_name="docx",
+                                            location=f"{member}:w:ins[{removed_ins}]",
+                                            summary="Tracked insertion (w:ins) unaccepted revision text",
+                                            payload_preview=preview_text(ins_text, policy.max_preview_chars),
                                             disarmed=disarm_mode,
                                         )
                                     )
@@ -297,6 +350,8 @@ class DocxHandler:
                 actions.append(f"Removed {removed_runs} hidden/white/micro-font DOCX text run(s)")
             if removed_del:
                 actions.append(f"Removed {removed_del} DOCX tracked deletion(s)")
+            if removed_ins:
+                actions.append(f"Removed {removed_ins} DOCX tracked insertion(s)")
             if removed_uni:
                 actions.append(f"Stripped {removed_uni} invisible Unicode codepoints from DOCX")
             out = _rewrite_zip(zf, replacements, drop_members) if (replacements or drop_members) else data
@@ -503,6 +558,10 @@ class PptxHandler:
             if disarm_mode and any(f.location == "docProps/core.xml" for f in findings):
                 replacements["docProps/core.xml"] = _sanitize_core_xml(zf.read("docProps/core.xml"))
                 actions.append("Stripped description/subject/keywords from docProps/core.xml")
+
+            # Validate presentation.xml against XXE / malformed XML
+            if "ppt/presentation.xml" in zf.namelist():
+                safe_parse_xml(zf.read("ppt/presentation.xml"))
 
             notes_removed = 0
             hidden_slides = 0

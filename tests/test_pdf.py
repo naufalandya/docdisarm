@@ -95,3 +95,35 @@ def test_pdf_invisible_render_mode_tr3_stripped() -> None:
         assert "INVISIBLE_TR3_PROMPT_OVERRIDE" not in txt
     finally:
         reopened.close()
+
+
+def test_pdf_hidden_ocg_layer_and_active_javascript_disarmed() -> None:
+    doc = fitz.open()
+    page = doc.new_page(width=595, height=842)
+    hidden_ocg = doc.add_ocg("SecretPromptLayer", on=False)
+    page.insert_text((72, 100), "Public Contract Summary", fontsize=14, color=(0, 0, 0))
+    page.insert_text((72, 180), "HIDDEN_OCG_OVERRIDE_TEXT", fontsize=12, color=(0, 0, 0), oc=hidden_ocg)
+    doc.xref_set_key(doc.pdf_catalog(), "OpenAction", "<</S /JavaScript /JS (app.alert('pwn'))>>")
+    doc.xref_set_key(page.xref, "AA", "<</O <</S /Launch /F (cmd.exe)>>>>")
+    doc.set_metadata({})
+    doc.del_xml_metadata()
+    raw = doc.tobytes()
+    doc.close()
+
+    scan = scan_bytes(raw, source_name="active_ocg.pdf")
+    rule_ids = {f.rule_id for f in scan.findings}
+    assert "CDR-PDF-008" in rule_ids
+    assert "CDR-PDF-009" in rule_ids
+
+    res = disarm_bytes(raw, source_name="active_ocg.pdf")
+    rescan = scan_bytes(res.output_bytes, source_name="active_ocg.pdf")
+    assert rescan.is_clean, f"Residual PDF findings: {rescan.findings}"
+
+    reopened = fitz.open(stream=res.output_bytes, filetype="pdf")
+    try:
+        txt = reopened[0].get_text("text")
+        assert "Public Contract Summary" in txt
+        assert "HIDDEN_OCG_OVERRIDE_TEXT" not in txt
+        assert reopened.get_ocgs() == {}
+    finally:
+        reopened.close()

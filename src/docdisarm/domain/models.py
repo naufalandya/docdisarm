@@ -65,6 +65,7 @@ class DisarmPolicy:
     strip_speaker_notes: bool = True
     strip_hidden_sheets: bool = True
     strip_tracked_changes: bool = True
+    strip_tracked_insertions: bool = False
     strip_unicode_stego: bool = True
     reencode_images: bool = False
     image_reencode_quality: int = 92

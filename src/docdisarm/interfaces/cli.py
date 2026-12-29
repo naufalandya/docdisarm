@@ -47,10 +47,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_scan.add_argument("--no-recursive", action="store_true", help="Do not recurse subdirectories")
     _add_policy_flags(p_scan)
 
-    p_disarm = sub.add_parser("disarm", help="Reconstruct a clean, safe copy of an input file")
-    p_disarm.add_argument("input", help="Input file path")
-    p_disarm.add_argument("-o", "--output", required=True, help="Output path for reconstructed clean file")
-    p_disarm.add_argument("--receipt", help="Optional path to write JSON provenance receipt")
+    p_disarm = sub.add_parser("disarm", help="Reconstruct a clean, safe copy of an input file or directory")
+    p_disarm.add_argument("input", help="Input file or directory path")
+    p_disarm.add_argument("-o", "--output", required=True, help="Output file or directory path")
+    p_disarm.add_argument("--receipt", help="Optional path to write JSON provenance receipt(s)")
+    p_disarm.add_argument("--no-recursive", action="store_true", help="Do not recurse subdirectories (directory mode)")
     _add_policy_flags(p_disarm)
 
     p_diff = sub.add_parser("diff", help="Verify hidden channels removed between original and disarmed file")
@@ -91,6 +92,25 @@ def main(argv: list[str] | None = None) -> int:
         return 2 if any_findings else 0
 
     if args.command == "disarm":
+        in_path = Path(args.input)
+        if in_path.is_dir():
+            receipts = service.disarm_directory(
+                in_path,
+                args.output,
+                policy=policy,
+                recursive=not args.no_recursive,
+            )
+            if args.receipt:
+                receipt_json = json.dumps([r.to_dict() for r in receipts], indent=2, ensure_ascii=False)
+                Path(args.receipt).write_text(receipt_json, encoding="utf-8")
+            total_findings = sum(len(r.findings) for r in receipts)
+            modified_count = sum(1 for r in receipts if r.modified)
+            print(
+                f"Disarmed directory {in_path} -> {args.output} "
+                f"({len(receipts)} file(s), {modified_count} modified, {total_findings} finding(s))"
+            )
+            return 0
+
         receipt = service.disarm_file(args.input, args.output, policy=policy)
         receipt_json = json.dumps(receipt.to_dict(), indent=2, ensure_ascii=False)
         if args.receipt:

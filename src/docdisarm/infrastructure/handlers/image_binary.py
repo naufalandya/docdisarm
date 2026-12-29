@@ -54,6 +54,8 @@ def _reencode_with_pillow(data: bytes, fmt: str, quality: int) -> bytes:
         if fmt == "jpeg":
             rgb = img.convert("RGB")
             rgb.save(buf, format="JPEG", quality=quality, optimize=True)
+        elif fmt == "webp":
+            img.save(buf, format="WEBP", quality=quality)
         else:
             img.save(buf, format="PNG", optimize=True)
         return buf.getvalue()
@@ -299,6 +301,137 @@ class JpegHandler:
         if policy.reencode_images:
             out_bytes = _reencode_with_pillow(out_bytes, "jpeg", policy.image_reencode_quality)
             actions.append(f"Re-encoded JPEG pixels via Pillow (q={policy.image_reencode_quality})")
+        return out_bytes, findings, actions
+
+    def scan(self, data: bytes, policy: DisarmPolicy) -> list[Finding]:
+        _, findings, _ = self._process(data, policy, disarm_mode=False)
+        return findings
+
+    def disarm(self, data: bytes, policy: DisarmPolicy) -> tuple[bytes, list[Finding], list[str]]:
+        return self._process(data, policy, disarm_mode=True)
+
+
+_WEBP_METADATA_CHUNKS = frozenset({b"EXIF", b"XMP "})
+_VP8X_EXIF_FLAG = 0x08
+_VP8X_XMP_FLAG = 0x04
+
+
+class WebpHandler:
+    """Raw binary WebP RIFF chunk auditor and CDR reconstructor (zero third-party deps by default)."""
+
+    @property
+    def format_name(self) -> str:
+        return "webp"
+
+    @property
+    def extensions(self) -> tuple[str, ...]:
+        return (".webp",)
+
+    def sniff(self, data: bytes, filename: str = "") -> bool:
+        return len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP"
+
+    def _process(
+        self,
+        data: bytes,
+        policy: DisarmPolicy,
+        *,
+        disarm_mode: bool,
+    ) -> tuple[bytes, list[Finding], list[str]]:
+        if not self.sniff(data):
+            raise ValueError("Invalid WebP RIFF signature")
+
+        riff_size = struct.unpack("<I", data[4:8])[0]
+        riff_end = min(len(data), 8 + riff_size)
+        findings: list[Finding] = []
+        actions: list[str] = []
+
+        kept_chunks: list[tuple[bytes, bytes]] = []
+        stripped_types: set[bytes] = set()
+        stripped_meta = 0
+        pos = 12
+
+        while pos + 8 <= riff_end:
+            fourcc = data[pos : pos + 4]
+            chunk_size = struct.unpack("<I", data[pos + 4 : pos + 8])[0]
+            payload_start = pos + 8
+            payload_end = payload_start + chunk_size
+            if payload_end > riff_end:
+                break
+            payload = data[payload_start:payload_end]
+            pad = chunk_size & 1
+            pos = payload_end + pad
+
+            if fourcc in _WEBP_METADATA_CHUNKS and policy.strip_metadata:
+                stripped_meta += 1
+                stripped_types.add(fourcc)
+                chunk_label = fourcc.decode("ascii").strip()
+                findings.append(
+                    Finding(
+                        rule_id="CDR-WEBP-001",
+                        category=VectorCategory.METADATA_PAYLOAD,
+                        severity=Severity.HIGH,
+                        format_name="webp",
+                        location=f"chunk:{chunk_label}[{stripped_meta}]",
+                        summary=f"WebP {chunk_label} metadata chunk ({chunk_size} bytes)",
+                        payload_preview=preview_text(
+                            payload.decode("utf-8", errors="replace"), policy.max_preview_chars
+                        ),
+                        disarmed=disarm_mode,
+                        details={"chunk_type": chunk_label, "bytes": chunk_size},
+                    )
+                )
+                continue
+
+            kept_chunks.append((fourcc, payload))
+
+        # Trailing polyglot bytes appended past declared RIFF container size
+        declared_end = 8 + riff_size
+        if declared_end < len(data):
+            trailing = data[declared_end:]
+            findings.append(
+                Finding(
+                    rule_id="CDR-WEBP-002",
+                    category=VectorCategory.TRAILING_POLYGLOT,
+                    severity=Severity.CRITICAL,
+                    format_name="webp",
+                    location=f"post-RIFF@{declared_end}",
+                    summary=f"Hidden trailing payload after WebP RIFF container ({len(trailing)} bytes)",
+                    payload_preview=preview_text(
+                        trailing.decode("utf-8", errors="replace"), policy.max_preview_chars
+                    ),
+                    disarmed=disarm_mode,
+                    details={"trailing_bytes": len(trailing)},
+                )
+            )
+            if disarm_mode:
+                actions.append(f"Truncated {len(trailing)} trailing polyglot byte(s) after WebP RIFF end")
+
+        if not disarm_mode:
+            return data, findings, actions
+
+        if stripped_meta:
+            actions.append(f"Stripped {stripped_meta} WebP EXIF/XMP metadata chunk(s)")
+
+        # Reconstruct RIFF chunks, updating VP8X feature flags cleanly if metadata chunks were stripped
+        rebuilt_body = bytearray(b"WEBP")
+        for fourcc, payload in kept_chunks:
+            if fourcc == b"VP8X" and len(payload) >= 1 and stripped_types:
+                flags = payload[0]
+                if b"EXIF" in stripped_types:
+                    flags &= ~_VP8X_EXIF_FLAG
+                if b"XMP " in stripped_types:
+                    flags &= ~_VP8X_XMP_FLAG
+                payload = bytes([flags]) + payload[1:]
+            rebuilt_body.extend(fourcc)
+            rebuilt_body.extend(struct.pack("<I", len(payload)))
+            rebuilt_body.extend(payload)
+            if len(payload) & 1:
+                rebuilt_body.append(0)
+
+        out_bytes = b"RIFF" + struct.pack("<I", len(rebuilt_body)) + bytes(rebuilt_body)
+        if policy.reencode_images:
+            out_bytes = _reencode_with_pillow(out_bytes, "webp", policy.image_reencode_quality)
+            actions.append(f"Re-encoded WebP pixels via Pillow (q={policy.image_reencode_quality})")
         return out_bytes, findings, actions
 
     def scan(self, data: bytes, policy: DisarmPolicy) -> list[Finding]:

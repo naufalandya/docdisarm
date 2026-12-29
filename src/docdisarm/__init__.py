@@ -15,8 +15,22 @@ from docdisarm.domain.models import (
     VectorCategory,
 )
 from docdisarm.domain.ports import FormatHandler, Reporter
-from docdisarm.infrastructure.handlers import build_default_registry
+from docdisarm.infrastructure.handlers import (
+    DocxHandler,
+    EmlHandler,
+    IpynbHandler,
+    JpegHandler,
+    PdfHandler,
+    PngHandler,
+    PptxHandler,
+    SvgHandler,
+    TextMarkupHandler,
+    WebpHandler,
+    XlsxHandler,
+    build_default_registry,
+)
 from docdisarm.infrastructure.reporters import JsonReporter, SarifReporter, TextReporter
+from docdisarm.interfaces.middleware import DocDisarmUploadGuard, disarm_upload
 
 _DEFAULT_REGISTRY: HandlerRegistry = build_default_registry()
 _DEFAULT_SERVICE: DisarmService = DisarmService(_DEFAULT_REGISTRY)
@@ -72,6 +86,18 @@ def disarm_file(
     )
 
 
+def disarm_directory(
+    input_dir: str | Path,
+    output_dir: str | Path,
+    *,
+    policy: DisarmPolicy | None = None,
+    recursive: bool = True,
+) -> list[DisarmReceipt]:
+    return _DEFAULT_SERVICE.disarm_directory(
+        input_dir, output_dir, policy=policy, recursive=recursive
+    )
+
+
 def diff_files(
     original_path: str | Path,
     disarmed_path: str | Path,
@@ -87,21 +113,35 @@ __all__ = [
     "DisarmReceipt",
     "DisarmResult",
     "DisarmService",
+    "DocDisarmUploadGuard",
+    "DocxHandler",
+    "EmlHandler",
     "Finding",
     "FormatHandler",
     "HandlerRegistry",
+    "IpynbHandler",
+    "JpegHandler",
     "JsonReporter",
+    "PdfHandler",
+    "PngHandler",
+    "PptxHandler",
     "Reporter",
     "SarifReporter",
     "ScanResult",
     "Severity",
+    "SvgHandler",
+    "TextMarkupHandler",
     "TextReporter",
     "UnsupportedFormatError",
     "VectorCategory",
+    "WebpHandler",
+    "XlsxHandler",
     "build_default_registry",
     "diff_files",
     "disarm_bytes",
+    "disarm_directory",
     "disarm_file",
+    "disarm_upload",
     "register_handler",
     "scan_bytes",
     "scan_file",

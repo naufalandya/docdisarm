@@ -132,6 +132,29 @@ class DisarmService:
         out_p.write_bytes(result.output_bytes)
         return result.receipt
 
+    def disarm_directory(
+        self,
+        input_dir: str | Path,
+        output_dir: str | Path,
+        *,
+        policy: DisarmPolicy | None = None,
+        recursive: bool = True,
+    ) -> list[DisarmReceipt]:
+        """Batch-disarm all supported files in `input_dir`, preserving directory layout under `output_dir`."""
+        in_root = Path(input_dir)
+        out_root = Path(output_dir)
+        if not in_root.is_dir():
+            raise NotADirectoryError(f"Input path is not a directory: {in_root}")
+
+        supported_exts = {ext for h in self._registry.list_handlers() for ext in h.extensions}
+        iterator = in_root.rglob("*") if recursive else in_root.glob("*")
+        receipts: list[DisarmReceipt] = []
+        for item in sorted(iterator):
+            if item.is_file() and item.suffix.lower() in supported_exts:
+                rel = item.relative_to(in_root)
+                receipts.append(self.disarm_file(item, out_root / rel, policy=policy))
+        return receipts
+
     def diff_files(
         self,
         original_path: str | Path,

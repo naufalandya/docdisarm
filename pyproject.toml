@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "docdisarm"
 version = "0.1.0"
-description = "Deterministic Content Disarm & Reconstruction (AI-CDR) stripping hidden prompt injections from PDF, Office, Image, SVG, HTML, and Markdown before RAG or VLM ingestion."
+description = "Deterministic Content Disarm & Reconstruction (AI-CDR) stripping hidden prompt injections from PDF, Office, Image, WebP, SVG, HTML, Markdown, EML, and Jupyter Notebooks before RAG or VLM ingestion."
 readme = "README.md"
 license = { text = "Apache-2.0" }
 requires-python = ">=3.11"
@@ -45,5 +45,6 @@ docdisarm = "docdisarm.interfaces.cli:main"
 where = ["src"]
 
 [tool.pytest.ini_options]
+pythonpath = ["src"]
 testpaths = ["tests"]
 addopts = "-ra -p no:asyncio"
